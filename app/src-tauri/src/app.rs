@@ -8,10 +8,11 @@ use std::time::Instant;
 use tauri::{Emitter, Manager, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
 use crate::config::Config;
-use crate::consts::{APP_NAME, BROWSER_ARGS, LOG_MAX_BYTES, RESTART_ARG};
+use crate::consts::{APP_NAME, BROWSER_ARGS, DIALOG_ARG, LOG_MAX_BYTES, RESTART_ARG};
 use crate::dialog;
 use crate::dock;
 use crate::exit;
+use crate::font;
 use crate::geometry::{self, Rect};
 use crate::panel;
 use crate::state::{AppEnv, Host};
@@ -120,6 +121,13 @@ fn prepare_log(testing: bool, file: &std::path::Path, app_dir: &std::path::Path)
 
 /// 真正的启动。
 pub fn run() {
+    // 文件对话框子进程（ADR 0009）最先分流：它只弹一个原生对话框、写一行结果就走。
+    // 放在任何窗口/config/单实例锁之前——它不该占锁、不该写日志、也不该碰用户清单。
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(pos) = raw.iter().position(|a| a == DIALOG_ARG) {
+        crate::filedialog::serve(&raw[pos + 1..]);
+    }
+
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let app_dir = exe_dir.clone().unwrap_or_else(|| PathBuf::from("."));
 
@@ -150,6 +158,7 @@ pub fn run() {
         .manage(env)
         .manage(dock::Mode::default())
         .manage(theme::Mode::default())
+        .manage(font::State::default())
         .manage(TrayState::default())
         .manage(watchdog_state)
         .invoke_handler(tauri::generate_handler![
@@ -162,6 +171,7 @@ pub fn run() {
             crate::commands::file_state,
             crate::commands::save_config,
             crate::commands::set_docked,
+            crate::commands::set_font_size,
             crate::commands::resize_start,
             crate::commands::poll_tick,
             crate::commands::maintain_reanchor,
@@ -207,7 +217,8 @@ pub fn run() {
                 .transparent(false)
                 .resizable(true)
                 .visible(false)
-                .focused(false);
+                .focused(false)
+                .zoom_hotkeys_enabled(false);
             // UDF：exe 旁的 udf/（绿色便携语义，与 config.json 同址；
             // loader 对显式 UDF 要求目录可创建，失败会清掉新建目录 —— 见 spike 报告 §3.1）
             let udf = exe_dir.as_ref().map(|d| d.join("udf"));
@@ -245,6 +256,8 @@ pub fn run() {
             // 主题档位先登记：托盘菜单要按它勾对项（#23）。此时还没落到窗口上，
             // 因为 panel 还没建——「落到两个窗口」那一步排在 panel::build 之后。
             theme::register(&host, cfg.theme);
+            // 字号同步登记：主窗口 boot 调 app_info 即拿到它，并推给详情面板（#24）。
+            font::register(&host, cfg.font_size);
 
             // 托盘：两种模式下都在。固定在桌面时任务栏没有图标，托盘就是唤回主窗口的入口。
             tray::build(&host, initial_dock)?;

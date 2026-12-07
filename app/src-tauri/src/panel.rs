@@ -25,7 +25,8 @@ pub fn build(host: &Host, udf: Option<std::path::PathBuf>) {
         .resizable(false)
         .visible(false)
         .skip_taskbar(true)
-        .focused(false);
+        .focused(false)
+        .zoom_hotkeys_enabled(false);
     let builder = if let Some(d) = udf { builder.data_directory(d) } else { builder };
     match builder.additional_browser_args(BROWSER_ARGS).build() {
         Ok(panel) => {

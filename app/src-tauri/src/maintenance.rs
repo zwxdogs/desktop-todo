@@ -45,6 +45,10 @@ pub fn heal_panel(host: &Host) {
 
 /// ③ 离屏救援（client 语义与 Tk 一致）：最小化时不动，免得把用户的还原位置覆盖掉。
 ///
+/// 判据是「与屏幕完全没有交集」（`geometry::is_offscreen`），**不是**「原点越界」。2026-11-17
+/// 实测到的活 bug：贴右缘的窗口每次都被判出去过、每轮都被往左挪一点，日志里一路
+/// `rescued to 3080,202 / 204 / …`，四分钟爬了六百多像素——用户看到的就是窗口自己在动。
+///
 /// 位置必须按 client 原点上屏（见 `win32::set_client_position`）：直接用 `set_position` 会按 outer
 /// 落点，被夹回右缘的窗口下一轮又差几个像素、每秒都在挪——实测过。
 pub fn rescue_offscreen(host: &Host, win: &WebviewWindow) {
@@ -53,10 +57,11 @@ pub fn rescue_offscreen(host: &Host, win: &WebviewWindow) {
         return;
     }
     let Some(frame) = win32::client_rect(win) else { return };
-    let (nx, ny) = geometry::clamp((frame.x, frame.y), (frame.w, frame.h), win32::virtual_screen());
-    if (nx, ny) == (frame.x, frame.y) {
+    let screen = win32::virtual_screen();
+    if !geometry::is_offscreen((frame.x, frame.y), (frame.w, frame.h), screen) {
         return;
     }
+    let (nx, ny) = geometry::clamp((frame.x, frame.y), (frame.w, frame.h), screen);
     let _ = win32::set_client_position(win, nx, ny);
     host.log(&format!("window off-screen -> rescued to {},{}", nx, ny));
 }
@@ -93,6 +98,21 @@ mod maintenance_tests {
         for start in [(-999, 300), (5000, 300), (500, 9999), (500, 300)] {
             let once = geometry::clamp(start, size, screen);
             assert_eq!(geometry::clamp(once, size, screen), once, "救一次就该稳定在 {:?}", start);
+        }
+    }
+
+    #[test]
+    fn rescue_leaves_a_window_that_still_shows_on_screen_alone() {
+        // 触发救援的条件是「与屏幕完全没有交集」。2026-11-17 的窗口贴着右缘（原点 3060，
+        // 虚拟屏右缘 3840），旧判据把它当成出去过，于是每秒往左挪一点、y 每秒加 2 像素。
+        let screen = Rect::new(-3840, 0, 7680, 2160);
+        let size = (780, 1300);
+        for pos in [(3060, 700), (3060, 202), (3060, 500), (-3840, 0)] {
+            assert!(
+                !geometry::is_offscreen(pos, size, screen),
+                "{:?} 还有一截在屏上，救援不该动它",
+                pos
+            );
         }
     }
 }

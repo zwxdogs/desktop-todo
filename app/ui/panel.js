@@ -16,6 +16,7 @@ import { createMenu } from './rowmenu.js';
 import { openRowEdit } from './rowedit.js';
 import { connect, PANEL, requireHost } from './panelproto.js';
 import { boxSvg } from './checkbox.js';
+import { applyFontSize, classifyZoomKey } from './fontsize.js';
 
 /* 宿主对象只取一次（与 app.js 同一个 host() 形状）：Tauri 的 withGlobalTauri
    把它作为初始化脚本注入，早于任何页面脚本，所以取不到就是真没注入。 */
@@ -360,6 +361,16 @@ document.addEventListener('contextmenu', (e) => {
   cleanupDrags();
 }, true);
 
+/* 详情面板不触发字号变更，同时屏蔽浏览器原生页面缩放（#24） */
+window.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, { passive: false, capture: true });
+window.addEventListener('keydown', (e) => {
+  if (classifyZoomKey(e)) e.preventDefault();
+}, true);
+
 /* ---------- 协议处理函数（表里的每一条收消息都在这儿有唯一实现） ---------- */
 
 /* 把未定稿的编辑收成操作、并就地清掉本地编辑态。
@@ -413,7 +424,13 @@ function onHide() {
   setEditing(false);
 }
 
+function onFontSize(m) {
+  applyFontSize(document, m.size);
+  scrollTodos.refresh();
+  scrollNotes.refresh();
+}
+
 (async () => {
-  await proto.start({ data: onData, flush: onFlush, hide: onHide });
+  await proto.start({ data: onData, fontSize: onFontSize, flush: onFlush, hide: onHide });
   log('ready');
 })().catch((e) => log('init failed: ' + (e && e.message ? e.message : e)));

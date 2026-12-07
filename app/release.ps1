@@ -13,7 +13,7 @@ param(
     [string]$Bump = 'patch',
     [string]$Version = '',
     [switch]$DryRun,
-    [string]$DeployDir = 'E:\桌面待办\DesktopTodo',
+    [string]$DeployDir = 'D:\桌面待办\DesktopTodo',
     [switch]$Push
 )
 

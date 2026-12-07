@@ -22,6 +22,10 @@ import {
 } from './extconflict.js';
 import { fileNameOf, classifyReadError, loadFailure, canWriteList, loadNoticeText } from './readfail.js';
 import { boxSvg } from './checkbox.js';
+import {
+  FONT_DEFAULT, FONT_TOAST_MS, stepFontSize, createWheelStepper,
+  canAdjustFont, fontToastText, classifyZoomKey, applyFontSize,
+} from './fontsize.js';
 
 /* 宿主对象由 Tauri 的初始化脚本在页面脚本**之前**写好（withGlobalTauri），
    所以取一次就够：取不到是真的没注入，requireHost 当场抛错（#16，不再惰性重试）。
@@ -70,8 +74,11 @@ const S = {
   edit: null,            // { index, input, handle }
   panelOpen: false,
   panelEditing: false,   // 面板窗口里有未落定的编辑
+  fontSize: FONT_DEFAULT, // 正文基准字号（#24）：8..=20pt，默认 10pt
   quitting: false,
 };
+
+const fontWheel = createWheelStepper();
 
 /* 清单模块（list.js）：清单的唯一变更入口。每个意图在那边都有唯一实现，撤销栈、
    写盘合并窗口、面板锚点、行保真都在模块内部；这里只提供窗口自己的四件事：
@@ -712,7 +719,7 @@ async function deleteCompletedTodos() {
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
-function showToast(main, sub, onUndo) {
+function showToast(main, sub, onUndo, durationMs = INFO_NOTICE_MS) {
   if (!toastEl) return;
   toastEl.textContent = '';
   const head = document.createElement('div');
@@ -728,7 +735,39 @@ function showToast(main, sub, onUndo) {
   toastEl.onclick = onUndo ? () => { hideToast(); onUndo(); } : null;
   toastEl.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, INFO_NOTICE_MS);
+  toastTimer = setTimeout(hideToast, durationMs);
+}
+
+/* 字号轻提示（#24）：调整或复位后在底部显示当前字号，约 1 秒后淡出；
+   若「删除已完成」的可点击回执浮层正在显示，不覆盖它。 */
+function showFontToast(size) {
+  if (!toastEl) return;
+  if (toastEl.classList.contains('show') && toastEl.classList.contains('clickable')) return;
+  showToast(fontToastText(size), '', null, FONT_TOAST_MS);
+}
+
+function pushPanelFontSize() {
+  panel.send('fontSize', { size: S.fontSize });
+}
+
+function fontAdjustable() {
+  return canAdjustFont({
+    editing: !!(S.edit || S.panelEditing),
+    dragging: drag.isOn(),
+    conflict: isConflictOpen(conflictState),
+  });
+}
+
+function setFontSize(next) {
+  const size = applyFontSize(document, next);
+  const changed = size !== S.fontSize;
+  S.fontSize = size;
+  if (mainScroll) mainScroll.refresh();
+  if (changed) {
+    pushPanelFontSize();
+    invoke('set_font_size', { size }).catch(() => {});
+  }
+  showFontToast(size);
 }
 
 function hideToast() {
@@ -1191,9 +1230,12 @@ const PANEL_HANDLERS = {
   close: () => closePanel(),
   // 面板里有未落定的编辑：主窗口据此放过 Ctrl+Z 与退出前的收尾
   editing: (m) => { S.panelEditing = !!m.on; },
-  /* 面板页（重新）握手：面板重载后本地状态全没了，得把当前内容再推一遍，
-     否则它停在空白上直到下一次清单重画。 */
-  hello: () => { if (S.panelOpen) pushPanelData(); },
+  /* 面板页（重新）握手：面板重载后本地状态全没了，得把当前字号与内容再推一遍，
+     否则它停在默认字号或空白上直到下一次变更。 */
+  hello: () => {
+    pushPanelFontSize();
+    if (S.panelOpen) pushPanelData();
+  },
 };
 
 /* 一条已编码的面板操作按上面的处理函数落。 */
@@ -1522,6 +1564,27 @@ function bindChrome() {
     if (menu.owns(e.target)) return;
     menu.hide();
   }, true);
+  // Ctrl+滚轮缩放字号与屏蔽原生页面缩放（#24）：捕获阶段拦截，固定在桌面未聚焦悬停时同样生效，
+  // 且阻止事件落到自绘滚动条拇指导致误滚。内联编辑、拖动排序或外部改动弹层打开时只屏蔽缩放不改字号。
+  window.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!fontAdjustable()) return;
+    const delta = fontWheel.feed(e.deltaY, e.deltaMode, e.timeStamp || Date.now());
+    if (!delta) return;
+    setFontSize(stepFontSize(S.fontSize, delta));
+  }, { passive: false, capture: true });
+  // Ctrl+0 复位默认字号 10pt，同时拦截 Ctrl+± 避免 WebView2 原生页面缩放（#24）
+  window.addEventListener('keydown', (e) => {
+    const action = classifyZoomKey(e);
+    if (!action) return;
+    e.preventDefault();
+    if (action !== 'reset') return;
+    if (!fontAdjustable()) return;
+    fontWheel.reset();
+    setFontSize(FONT_DEFAULT);
+  }, true);
   // 失焦（点到详情面板、别的程序）也收起：下拉菜单挂在那儿等人回来是错的
   window.addEventListener('blur', () => menu.hide());
 }
@@ -1534,6 +1597,7 @@ async function boot() {
   const info = await invoke('app_info');
   adoptFile(info);   // 唯一所有者回传 {file,title}：前端不另存、不猜
   S.docked = !!info.docked;   // app_info 必带 docked，没有「读不到就猜 false」的余地
+  S.fontSize = applyFontSize(document, info.font_size);
   updateDockButton();
 
   bindChrome();
@@ -1541,6 +1605,7 @@ async function boot() {
   /* 面板协议：装齐收消息的处理函数，再向面板 hello（两窗同一套）。
      面板页比主窗口晚建，它自己也会 hello；谁先到都接得上（panelproto.js 的回喊）。 */
   await panel.start(PANEL_HANDLERS);
+  pushPanelFontSize();
   await host().event.listen('dock-changed', (e) => {
     // 托盘菜单切模式时由 Rust 广播：按状态重算，别信本地翻转
     S.docked = !!e.payload;

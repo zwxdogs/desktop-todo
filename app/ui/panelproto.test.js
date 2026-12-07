@@ -101,7 +101,27 @@ test("发消息：方向不对当场抛错（面板不能发 data，主窗口不
   await main.start({});
   await panel.start({});
   assert.throws(() => panel.send("data", { title: "甲", todos: [], notes: [], focusIdx: null }), /不该从 panel 发出/);
+  assert.throws(() => panel.send("fontSize", { size: 14 }), /不该从 panel 发出/);
   assert.throws(() => main.send("toggle", { j: 1 }), /不该从 main 发出/);
+});
+
+test("字号同步命令：只由主窗口发给面板，握手前多次修改合并保留最后一份", async () => {
+  const { main, panel, deliver } = wire();
+  const seen = [];
+  await main.start({});
+  await panel.start({ fontSize: (m) => seen.push(m.size) });
+  // 握手前连续改三次字号：coalesce 只保留最后一份
+  main.send("fontSize", { size: 12 });
+  main.send("fontSize", { size: 14 });
+  main.send("fontSize", { size: 16 });
+  assert.equal(main.queued(), 1, "fontSize 排队时应合并为最后一份");
+  deliver(PANEL);
+  deliver(MAIN);
+  assert.deepEqual(seen, [16], "握手后面板应收到最新字号 16");
+  // 握手后实时推送
+  main.send("fontSize", { size: 10 });
+  deliver(MAIN);
+  assert.deepEqual(seen, [16, 10]);
 });
 
 test("握手：hello 之前发的消息排队，hello 之后补发；data 只留最后一份", async () => {

@@ -60,6 +60,7 @@ export const TABLE = [
 
   // —— 主窗口 → 面板 ——
   { name: 'data', kind: 'command', dir: TO_PANEL, fields: ['title', 'todos', 'notes', 'focusIdx'], coalesce: true, caption: '面板要显示的全部内容' },
+  { name: 'fontSize', kind: 'command', dir: TO_PANEL, fields: ['size'], coalesce: true, caption: '同步正文基准字号（pt）' },
   { name: 'flush', kind: 'command', dir: TO_PANEL, fields: ['id'], caption: '把未落定的编辑交出来（回 receipt）' },
   { name: 'hide', kind: 'command', dir: TO_PANEL, fields: [], caption: '面板已收起，清掉本地状态' },
 ];

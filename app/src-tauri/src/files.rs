@@ -326,11 +326,13 @@ mod file_identity_tests {
         let info = serde_json::to_value(crate::commands::AppInfo {
             identity: id_of("待办.md"),
             docked: true,
+            font_size: crate::font::DEFAULT,
         })
         .unwrap();
         assert_eq!(info["file"], "待办.md");
         assert_eq!(info["title"], "待办");
         assert_eq!(info["docked"], true);
+        assert_eq!(info["font_size"], crate::font::DEFAULT);
         assert!(info.get("testing").is_none(), "前端从不读 testing，回传字段不能多于读取");
 
         let neu = serde_json::to_value(crate::commands::NewFileOut {

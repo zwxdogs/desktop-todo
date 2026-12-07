@@ -48,11 +48,17 @@ fn theme_or_system<'de, D: Deserializer<'de>>(d: D) -> Result<ThemePref, D::Erro
     Ok(crate::theme::from_word(raw.as_ref().and_then(|v| v.as_str())))
 }
 
+/// 缺字段或非数字回退默认 10pt，越界数值夹回 8..=20；单个字段写错不判死整份配置（#24）。
+fn font_size_or_default<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(crate::font::from_json(raw.as_ref()))
+}
+
 /// config.json 的唯一定义。
 ///
 /// 缺字段落默认值：`file` 空串（启动时解析成 exe 旁的 `待办.md`）、几何 `null`、
-/// `docked` false（普通窗口，ADR 0004 的默认）。
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// `docked` false（普通窗口，ADR 0004 的默认）、`theme` 跟随系统、`font_size` 10pt。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// 当前文件的路径，原样记录（可能是 Tk 时代留下的正斜杠写法）。
@@ -68,6 +74,24 @@ pub struct Config {
     /// 主题色（#23）：亮 / 暗 / 跟随系统。缺字段或写错都落「跟随系统」。
     #[serde(deserialize_with = "theme_or_system")]
     pub theme: ThemePref,
+    /// 正文基准字号（#24）：8..=20pt，默认 10pt。缺字段或写错回退 10，越界夹回范围。
+    #[serde(deserialize_with = "font_size_or_default")]
+    pub font_size: u8,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            file: String::new(),
+            x: None,
+            y: None,
+            w: None,
+            h: None,
+            docked: false,
+            theme: ThemePref::System,
+            font_size: crate::font::DEFAULT,
+        }
+    }
 }
 
 impl Config {
@@ -133,6 +157,7 @@ mod config_tests {
             h: Some(1280),
             docked: true,
             theme: ThemePref::Dark,
+            font_size: 14,
         }
     }
 
@@ -150,6 +175,47 @@ mod config_tests {
         assert_eq!((cfg.x, cfg.y, cfg.w, cfg.h), (None, None, None, None));
         assert!(!cfg.docked, "缺 docked = 普通窗口（ADR 0004 的默认）");
         assert_eq!(cfg.theme, ThemePref::System, "缺 theme = 跟随系统（#23）");
+        assert_eq!(cfg.font_size, crate::font::DEFAULT, "缺 font_size = 默认 10pt（#24）");
+    }
+
+    #[test]
+    fn font_size_round_trips_as_a_readable_number() {
+        let cfg = Config { font_size: 16, ..Config::default() };
+        let text = serde_json::to_string_pretty(&cfg).unwrap();
+        assert!(text.contains("\"font_size\": 16"), "font_size 应以可读数值写入 config.json");
+        assert_eq!(Config::from_text(&text).font_size, 16);
+    }
+
+    #[test]
+    fn out_of_range_font_size_is_clamped_without_touching_other_fields() {
+        for (raw, want) in [("-5", 8), ("0", 8), ("7", 8), ("21", 20), ("999", 20)] {
+            let text = format!(
+                "{{\"file\": \"E:/项目/待办.md\", \"x\": 12, \"docked\": true, \"theme\": \"dark\", \"font_size\": {}}}",
+                raw
+            );
+            let cfg = Config::from_text(&text);
+            assert_eq!(cfg.font_size, want, "font_size={} 应夹回 {}", raw, want);
+            assert_eq!(cfg.file, "E:/项目/待办.md");
+            assert_eq!(cfg.x, Some(12));
+            assert!(cfg.docked);
+            assert_eq!(cfg.theme, ThemePref::Dark);
+        }
+    }
+
+    #[test]
+    fn wrong_type_font_size_falls_back_to_default_without_killing_config() {
+        for bad in ["null", "\"12\"", "\"large\"", "true", "false", "[]", "{}"] {
+            let text = format!(
+                "{{\"file\": \"E:/项目/待办.md\", \"x\": 9, \"y\": 8, \"docked\": true, \"theme\": \"light\", \"font_size\": {}}}",
+                bad
+            );
+            let cfg = Config::from_text(&text);
+            assert_eq!(cfg.font_size, crate::font::DEFAULT, "font_size={} 应回退 10", bad);
+            assert_eq!(cfg.file, "E:/项目/待办.md");
+            assert_eq!((cfg.x, cfg.y), (Some(9), Some(8)));
+            assert!(cfg.docked);
+            assert_eq!(cfg.theme, ThemePref::Light);
+        }
     }
 
     #[test]

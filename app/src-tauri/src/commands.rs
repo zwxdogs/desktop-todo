@@ -10,7 +10,9 @@ use std::path::Path;
 use crate::dialog;
 use crate::dock;
 use crate::exit;
+use crate::filedialog;
 use crate::files::{self, FileIdentity, FileState, ReadOut};
+use crate::font;
 use crate::maintenance;
 use crate::panel;
 use crate::persist;
@@ -22,6 +24,7 @@ pub struct AppInfo {
     #[serde(flatten)]
     pub identity: FileIdentity,
     pub docked: bool,
+    pub font_size: u8,
 }
 
 #[derive(Serialize)]
@@ -34,7 +37,18 @@ pub struct NewFileOut {
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     let host = Host::of(&app);
-    AppInfo { identity: FileIdentity::of(&host.file()), docked: dock::is_docked(&host) }
+    AppInfo {
+        identity: FileIdentity::of(&host.file()),
+        docked: dock::is_docked(&host),
+        font_size: font::current(&host),
+    }
+}
+
+/// 调整或复位正文基准字号（#24）：夹回 `[8, 20]`、登记进 `font::State` 并标脏，
+/// 由维护轮询合并落盘（测试模式下 `persist::save` 自己拦截不写盘）。
+#[tauri::command]
+pub fn set_font_size(app: tauri::AppHandle, size: u8) -> u8 {
+    font::set(&Host::of(&app), size)
 }
 
 #[tauri::command]
@@ -176,15 +190,15 @@ pub fn panel_close(app: tauri::AppHandle) {
 pub async fn choose_file(app: tauri::AppHandle) -> Option<FileIdentity> {
     let host = Host::of(&app);
     let dir = files::dialog_dir(&host.file(), &host.exe_dir());
-    let picked = rfd::FileDialog::new()
-        .set_title("选择待办 Markdown 文件")
-        .set_directory(dir)
-        .add_filter("Markdown 文件", &["md"])
-        .add_filter("所有文件", &["*"])
-        .pick_file();
+    let kind = filedialog::Kind::Pick { title: "选择待办 Markdown 文件".into(), dir };
+    // ADR 0009：对话框在子进程里弹，第三方 shell 扩展崩了也只崩它。
+    let picked = match ask(&host, &kind) {
+        Some(p) => p,
+        None => return None,
+    };
     // Tk choose_file(1493)：self.file = path —— 后续 save_config 都落新路径；
     // 读写类命令不读它，目标永远由调用方显式带路径
-    picked.map(|p| host.replace_file(p))
+    Some(host.replace_file(picked))
 }
 
 /// ＋ 新建待办文件：原生「另存为」挑位置，只有路径不存在时才写入示例内容。
@@ -194,15 +208,37 @@ pub async fn choose_file(app: tauri::AppHandle) -> Option<FileIdentity> {
 pub async fn new_md_file(app: tauri::AppHandle, content: String) -> Result<Option<NewFileOut>, String> {
     let host = Host::of(&app);
     let dir = files::dialog_dir(&host.file(), &host.exe_dir());
-    let picked = rfd::FileDialog::new()
-        .set_title("新建待办 Markdown 文件")
-        .set_directory(dir)
-        .set_file_name("待办.md")
-        .add_filter("Markdown 文件", &["md"])
-        .save_file();
-    let Some(p) = picked else { return Ok(None) };
+    let kind = filedialog::Kind::Save {
+        title: "新建待办 Markdown 文件".into(),
+        dir,
+        file_name: "待办.md".into(),
+    };
+    let Some(p) = ask(&host, &kind) else {
+        return Ok(None); // 取消，或者对话框子进程崩了：都没选，什么都不该发生
+    };
     let created = files::create_with_template(&p, &content)?;
     Ok(Some(NewFileOut { identity: host.replace_file(p), created }))
+}
+
+/// 弹一次对话框并处理它的三种结局（ADR 0009）。
+///
+/// 「子进程崩了」这一条必须留痕：它正是 2026-11-15 那次事故的重演，只是现在只带走一个
+/// 一次性的子进程。日志里写清楚，下次再出同样的事一眼能认出来。用户那边不弹框——
+/// 对他而言就是「这次没选上」，重新点一次即可，弹框反而像出了大事。
+fn ask(host: &Host, kind: &filedialog::Kind) -> Option<std::path::PathBuf> {
+    match filedialog::run(kind) {
+        Ok(filedialog::Outcome::Picked(p)) => Some(p),
+        Ok(filedialog::Outcome::Cancelled) => None,
+        Ok(filedialog::Outcome::Died(why)) => {
+            host.log(&format!("file dialog process died ({}); the app itself is fine", why));
+            None
+        }
+        Err(e) => {
+            host.log(&format!("file dialog failed to start: {}", e));
+            dialog::show(dialog::Level::Info, &format!("打不开文件选择框：{e}"));
+            None
+        }
+    }
 }
 
 #[tauri::command]

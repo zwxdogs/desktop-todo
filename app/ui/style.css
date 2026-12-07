@@ -42,7 +42,6 @@
   --c-text-muted: #8B929B;
   --c-text-faint: #B4BCC6;
   --c-text-done: #9CA3AF;
-  --c-text-note: #57606A;
   --c-text-header: #3D76B5;   /* 分组标题 */
   --c-disabled: #C6CCD4;
 
@@ -89,6 +88,21 @@
   --c-grip-hover: #8B95A1;
 }
 
+/* ---------- 字阶与自适应行高（#24） ----------
+   单独声明在 html 而不是 :root：:root 块专管亮/暗两套配色变量（theme.test.js 静态检查
+   要求 :root 里每个变量都在深色块有不同值）。JS 只需改 html 上的 --fs-body（8pt..20pt），
+   分组标题、辅助字阶、行高、勾选框尺寸与首行中线对齐全部由 CSS 变量自动派生；
+   34px 顶栏（#hdr 及内部标题/按钮）不引用 --fs-*，在窄窗下始终保持紧凑。 */
+html {
+  --fs-body: 10pt;
+  --fs-header: calc(var(--fs-body) + 1pt);
+  --fs-sm: max(8pt, calc(var(--fs-body) - 1pt));
+  --fs-sub: max(8pt, calc(var(--fs-body) - 1.5pt));
+  --lh-row: calc(var(--fs-body) * 1.65);     /* 10pt -> 22px，与原行高逐像素一致 */
+  --lh-header: calc(var(--fs-header) * 1.5); /* 11pt -> 22px，多行分组标题不重叠 */
+  --box-size: clamp(15px, calc(var(--fs-body) * 1.35), 30px); /* 10pt -> 18px */
+}
+
 html, body {
   height: 100%;
   margin: 0;
@@ -101,7 +115,7 @@ body {
   background: var(--c-bg);
   color: var(--c-text);
   font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  font-size: 10pt;
+  font-size: var(--fs-body);
   display: flex;
   flex-direction: column;
   user-select: none;
@@ -179,8 +193,8 @@ body {
   display: none;
   flex-shrink: 0;
   padding: 6px 12px;
-  font-size: 9pt;
-  line-height: 16px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
   border-bottom: 1px solid var(--c-rule);
   overflow-wrap: anywhere;
 }
@@ -229,18 +243,22 @@ body {
 }
 .row.row-header .label {
   display: block;
-  font-size: 11pt;
+  font-size: var(--fs-header);
+  line-height: var(--lh-header);
   font-weight: bold;
   color: var(--c-text-header);
   padding: 8px 62px 4px var(--pad, 0px);
 }
 
-/* 勾选框 18：SVG viewBox 0 0 18 18 随尺寸缩放，坐标=物理格（s 单位） */
+/* 勾选框随字号缩放（默认 10pt 时 18px）：SVG viewBox 0 0 18 18 自适应，上下外边距对齐首行中线 */
 .box {
   flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  margin: 2px 8px 2px 0;   /* 行 padding 2 + 2 + 9 = 13，与标签首行中线一致 */
+  width: var(--box-size);
+  height: var(--box-size);
+  margin-top: calc((var(--lh-row) - var(--box-size)) / 2);
+  margin-right: 8px;
+  margin-bottom: calc((var(--lh-row) - var(--box-size)) / 2);
+  margin-left: 0;
   cursor: pointer;
 }
 /* 勾选框的三块色（app.js / panel.js 只输出 class，不输出色值）：
@@ -255,7 +273,7 @@ body {
   flex: 1;
   min-width: 0;
   padding: 0 64px 0 0;        /* 文字避开右侧的徽标、加号与把手（ADR 0007：加号占了 22~40px） */
-  line-height: 22px;          /* 2 + 11 = 13，与勾选框/徽标 13 对齐 */
+  line-height: var(--lh-row); /* 与勾选框/徽标共用首行中线 */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-all;
@@ -264,18 +282,18 @@ body {
   color: var(--c-text-done);
   text-decoration: line-through;   /* Tk overstrike 字体 */
 }
-.row-note .label { color: var(--c-text-note); }
-.row-note .label.done { color: var(--c-text-done); }
+/* 备注与正文同色：备注自己就占着详情面板的下栏，位置已经把「这是备注」说清楚了，
+   不必再靠灰一档来区分。 */
 .row-other .label { color: var(--c-text); }
 
 /* 行内编辑框（Tk ENTRY_STYLE：白底、1px accent 实线边） */
 .row-edit {
   flex: 1;
   min-width: 0;
-  margin: 4px 42px 4px 0;   /* 与 22px 首行 + 2px 行 padding 对齐 */
+  margin: 4px 42px 4px 0;   /* 与首行 + 2px 行 padding 对齐 */
   padding: 1px 4px;
   font-family: inherit;
-  font-size: 10pt;
+  font-size: var(--fs-body);
   color: var(--c-text);
   background: var(--c-surface);
   border: 1px solid var(--c-accent);
@@ -284,7 +302,7 @@ body {
 }
 .row-header .row-edit {
   display: block;
-  font-size: 11pt;
+  font-size: var(--fs-header);
   font-weight: bold;
   color: var(--c-text-header);
   margin: 8px 40px 4px var(--pad, 0px);
@@ -295,10 +313,10 @@ body {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  height: 22px;              /* 与首行文字同高，flex 居中 → 中线 13px */
+  height: var(--lh-row);     /* 与首行文字同高，flex 居中对齐中线 */
   margin: 0 12px 0 0;
   color: var(--c-text-muted);
-  font-size: 9pt;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .badge svg { width: 10px; display: block; }
@@ -310,7 +328,7 @@ body {
 /* 行右缘绝对定位的把手：只在悬停行上现身，不参与文字排版 */
 .drag-handle {
   position: absolute;
-  top: 3px;
+  top: calc(2px + (var(--lh-row) - 20px) / 2);
   right: 2px;
   width: 18px;
   height: 20px;
@@ -326,12 +344,12 @@ body {
 .drag-handle:hover { color: var(--c-grip-hover); }
 .drag-handle:active { cursor: grabbing; }
 .row:hover .drag-handle { opacity: 1; }
-.row-header .drag-handle { top: 7px; right: 8px; }
+.row-header .drag-handle { top: calc(8px + (var(--lh-header) - 20px) / 2); right: 8px; }
 
 /* 行内加号（ADR 0007）：把手左边的 18px 命中区，悬停行才现身 */
 .plus-add {
   position: absolute;
-  top: 3px;
+  top: calc(2px + (var(--lh-row) - 20px) / 2);
   right: 22px;
   width: 18px;
   height: 20px;
@@ -346,7 +364,7 @@ body {
 .plus-add svg { width: 12px; height: 12px; display: block; }
 .plus-add:hover { color: var(--c-accent); }
 .row:hover .plus-add { opacity: 1; }
-.row-header .plus-add { top: 7px; right: 28px; }
+.row-header .plus-add { top: calc(8px + (var(--lh-header) - 20px) / 2); right: 28px; }
 /* 编辑中这一行露着加号/把手只会挡字；拖动中整页的加号也别抢指针 */
 .row.editing .plus-add,
 .row.editing .drag-handle { display: none; }
@@ -380,18 +398,18 @@ body.dragging .plus-add { display: none; }
   border-radius: 6px;
   box-shadow: 0 6px 18px var(--c-shadow-1);
   color: var(--c-text);
-  font-size: 10pt;
-  line-height: 18px;
+  font-size: var(--fs-body);
+  line-height: 1.4;
   pointer-events: none;
 }
-.drag-ghost-header { color: var(--c-text-header); font-weight: bold; font-size: 11pt; }
+.drag-ghost-header { color: var(--c-text-header); font-weight: bold; font-size: var(--fs-header); }
 .drag-ghost-text {
   max-width: 260px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.drag-ghost-count { flex-shrink: 0; color: var(--c-count); font-size: 9pt; }
+.drag-ghost-count { flex-shrink: 0; color: var(--c-count); font-size: var(--fs-sm); }
 
 /* 插入线：从目标缩进位画到行右缘 */
 .drop-line {
@@ -458,7 +476,7 @@ body.dragging .row:hover .badge { transform: none; }
   max-width: 300px;
   padding: 0 16px;
   color: var(--c-text-muted);
-  font-size: 10pt;
+  font-size: var(--fs-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -472,7 +490,7 @@ body.dragging .row:hover .badge { transform: none; }
   padding: 0 16px;
   text-align: center;
   color: var(--c-text-muted);
-  font-size: 10pt;
+  font-size: var(--fs-body);
   pointer-events: none;
 }
 
@@ -489,7 +507,7 @@ body.dragging .row:hover .badge { transform: none; }
   display: none;
 }
 .menu-item {
-  font-size: 9pt;
+  font-size: var(--fs-sm);
   color: var(--c-text);
   padding: 6px 16px;
   cursor: pointer;
@@ -532,14 +550,14 @@ body.dragging .row:hover .badge { transform: none; }
   padding: 14px 16px 12px;
 }
 #conflict-title {
-  font-size: 10pt;
+  font-size: var(--fs-body);
   font-weight: bold;
   color: var(--c-text);
   margin-bottom: 6px;
 }
 #conflict-text {
-  font-size: 9pt;
-  line-height: 17px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
   color: var(--c-text-dim);
   user-select: text;
 }
@@ -551,8 +569,8 @@ body.dragging .row:hover .badge { transform: none; }
   border-radius: 4px;
   background: var(--c-bad-bg);
   color: var(--c-bad-fg);
-  font-size: 9pt;
-  line-height: 16px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -571,7 +589,7 @@ body.dragging .row:hover .badge { transform: none; }
   background: var(--c-surface);
   color: var(--c-text);
   font-family: inherit;
-  font-size: 9pt;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 #conflict-btns button:hover { background: var(--c-row-hover); }
@@ -611,7 +629,7 @@ body.dragging .row:hover .badge { transform: none; }
 }
 .pane-add {
   display: inline-block;
-  font-size: 9pt;
+  font-size: var(--fs-sm);
   color: var(--c-accent);
   padding: 8px 16px;
   cursor: pointer;
@@ -674,8 +692,8 @@ body.dragging .row:hover .badge { transform: none; }
   border-radius: 6px;
   background: var(--c-toast);          /* 与清单反着走：亮色下深底浅字，深色下浅底深字 */
   color: var(--c-toast-text);
-  font-size: 9pt;
-  line-height: 16px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
   text-align: center;
   opacity: 0;
   pointer-events: none;         /* 不可点时不挡清单上的右键 / 拖动 */
@@ -685,7 +703,7 @@ body.dragging .row:hover .badge { transform: none; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.clickable { pointer-events: auto; cursor: pointer; }
 #toast.clickable:hover { background: var(--c-toast-hover); }
-#toast .toast-sub { color: var(--c-toast-sub); font-size: 8.5pt; }
+#toast .toast-sub { color: var(--c-toast-sub); font-size: var(--fs-sub); }
 
 /* ---------- 深色（#23） ----------
    触发条件只有媒体查询：托盘选「暗色 / 跟随系统」时 Rust 把 WebView2 的
@@ -721,7 +739,6 @@ body.dragging .row:hover .badge { transform: none; }
     --c-text-muted: #7D8894;
     --c-text-faint: #5C6672;
     --c-text-done: #6E7884;
-    --c-text-note: #A9B4C0;
     --c-text-header: #79B8FF;
     --c-disabled: #4A5460;
 

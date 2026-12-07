@@ -13,6 +13,20 @@ pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartSc
 /// 自动重启专用参数：新实例要等老进程把单实例锁放掉再接管。
 pub const RESTART_ARG: &str = "--wait-mutex";
 
+/// 文件对话框子进程参数（ADR 0009）：带它的进程只弹一个原生文件对话框、把结果写一行到
+/// stdout，然后退出——不碰窗口、不碰 config、不碰单实例锁。第三方 shell 扩展只进它家。
+pub const DIALOG_ARG: &str = "--file-dialog";
+
+/// 子进程 argv 里的方言（`DIALOG_ARG` 之后的部分，逐项传，不拼命令行）：
+/// * `pick <标题> <目录>`
+/// * `save <标题> <目录> <文件名>`
+pub const DIALOG_PICK: &str = "pick";
+pub const DIALOG_SAVE: &str = "save";
+
+/// 子进程用 stdout 回一句话：选中的绝对路径，或这个「没选」标记。
+/// Windows 文件名不可能只有一个 `-` 且没有扩展名，与真实路径不会撞。
+pub const DIALOG_CANCELLED: &str = "-";
+
 /// 退出宽限（ADR 0008）：JS 收到 app-exit-request 后要提交编辑、写盘再调 exit_app。
 /// 写盘是 tmp+rename 的原子替换，所以到点强退不会写坏文件；等不到 JS 也必须退。
 pub const EXIT_GRACE: Duration = Duration::from_millis(2500);
